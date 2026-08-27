@@ -159,8 +159,9 @@
       transform: scale(0.95);
     }
 
-    /* Active theme pill state */
-    .active-theme {
+    /* Active theme and ratio pill states */
+    .active-theme,
+    .active-ratio {
       border-color: #22201F !important;
       background-color: #EFEAE1 !important;
       font-weight: 600;
@@ -192,7 +193,7 @@
         <div class="flex items-center space-x-1.5 sm:space-x-2.5 truncate">
           <h1
             class="font-display font-bold text-xs sm:text-base md:text-lg tracking-[0.15em] sm:tracking-[0.2em] uppercase text-studio-dark truncate">
-            STUDIO PHOTOBOX</h1>
+            PHOTOBOX STUDIO</h1>
           <span
             class="text-[9px] sm:text-[10px] font-semibold uppercase tracking-widest bg-stone-200/80 text-stone-700 px-1.5 sm:px-2 py-0.5 rounded-full shrink-0">인생네컷</span>
         </div>
@@ -354,6 +355,28 @@
           </span>
         </div>
 
+        <!-- Aspect Ratio Selector Toggle -->
+        <div>
+          <label class="block text-xs font-semibold text-stone-600 mb-2">Photo Slot Aspect Ratio</label>
+          <div class="grid grid-cols-3 gap-2 text-center text-xs font-medium">
+            <button data-ratio="portrait"
+              class="ratio-btn py-2 px-2 rounded-xl border border-stone-200 hover:border-studio-dark bg-stone-50 transition-all duration-150 active:scale-95 cursor-pointer flex flex-col items-center gap-1 shadow-xs">
+              <div class="w-3.5 h-4.5 border border-stone-400 rounded-xs bg-stone-200"></div>
+              <span class="text-[11px] leading-tight">Portrait (3:4)</span>
+            </button>
+            <button data-ratio="square"
+              class="ratio-btn py-2 px-2 rounded-xl border border-stone-200 hover:border-studio-dark bg-stone-50 transition-all duration-150 active:scale-95 cursor-pointer flex flex-col items-center gap-1 shadow-xs">
+              <div class="w-4 h-4 border border-stone-400 rounded-xs bg-stone-200"></div>
+              <span class="text-[11px] leading-tight">Square (1:1)</span>
+            </button>
+            <button data-ratio="landscape"
+              class="ratio-btn py-2 px-2 rounded-xl border border-stone-200 hover:border-studio-dark bg-stone-50 transition-all duration-150 active:scale-95 active-ratio cursor-pointer flex flex-col items-center gap-1 shadow-xs">
+              <div class="w-5 h-3.5 border border-stone-400 rounded-xs bg-stone-200"></div>
+              <span class="text-[11px] leading-tight">Landscape (4:3)</span>
+            </button>
+          </div>
+        </div>
+
         <!-- VIEW A: UPLOAD ZONE -->
         <div id="viewUploadZone" class="space-y-3">
           <div id="dropArea"
@@ -374,10 +397,11 @@
           </div>
         </div>
 
-        <!-- VIEW B: LIVE WEBCAM BOOTH -->
+        <!-- VIEW B: LIVE WEBCAM BOOTH (Dynamic Aspect Ratio Container) -->
         <div id="viewWebcamZone" class="hidden space-y-3">
-          <div
-            class="relative bg-stone-900 rounded-2xl overflow-hidden aspect-video flex items-center justify-center group shadow-inner">
+          <div id="webcamContainer"
+            class="relative bg-stone-900 rounded-2xl overflow-hidden w-full transition-all duration-300 flex items-center justify-center group shadow-inner"
+            style="aspect-ratio: 4/3; max-height: 380px;">
             <video id="webcamVideo" autoplay playsinline muted
               class="w-full h-full object-cover transform -scale-x-100"></video>
 
@@ -803,6 +827,7 @@
       images: [],             // Array of HTMLImageElement objects
       inputMode: 'upload',     // 'upload' | 'webcam'
       layout: '4cut',          // '4cut' | 'polaroid' | 'duo' | 'grid'
+      aspectRatio: 'landscape',// Photo slot aspect ratio: 'portrait' (3:4) | 'square' (1:1) | 'landscape' (4:3)
       filter: 'normal',        // 'normal' | 'softPastel' | 'vintage' | 'grayscale' | 'warmFilm' | 'mutedSage'
 
       // Fine-tune image parameters
@@ -839,10 +864,19 @@
       'grid': 4
     };
 
+    /**
+     * Numerical ratio multipliers (width / height)
+     */
+    const ASPECT_RATIO_MULTIPLIERS = {
+      'portrait': 3 / 4,   // 0.75
+      'square': 1.0,       // 1.0
+      'landscape': 4 / 3   // 1.3333
+    };
+
 
     /**
      * ============================================================================
-     * MODULE 2: CANVAS RENDERING PIPELINE & LAYOUT ENGINE
+     * MODULE 2: CANVAS RENDERING PIPELINE & DYNAMIC LAYOUT ENGINE
      * ============================================================================
      */
     const canvas = document.getElementById('photoboothCanvas');
@@ -854,24 +888,60 @@
     function renderCanvas() {
       if (!canvas || !ctx) return;
 
-      // Base width for high resolution output
-      const baseWidth = 800;
-      let canvasWidth = baseWidth;
+      // Determine Padding Multiplier
+      let padMult = 1.0;
+      if (AppState.framePadding === 'compact') padMult = 0.6;
+      if (AppState.framePadding === 'spacious') padMult = 1.4;
+
+      const slotRatio = ASPECT_RATIO_MULTIPLIERS[AppState.aspectRatio] || (4 / 3);
+
+      // Compute dynamic canvas dimensions mathematically based on slot width & height
+      let canvasWidth = 700;
       let canvasHeight = 1200;
 
-      // Determine dimensions according to layout
       if (AppState.layout === '4cut') {
-        canvasWidth = 700;
-        canvasHeight = 2100; // Classic long 4-cut vertical strip ratio
+        const sideMargin = 50 * padMult;
+        const topMargin = 50 * padMult;
+        const bottomMargin = 260 * padMult;
+        const gap = 30 * padMult;
+
+        const slotW = 600;
+        const slotH = Math.round(slotW / slotRatio);
+
+        canvasWidth = Math.round(slotW + sideMargin * 2);
+        canvasHeight = Math.round(topMargin + bottomMargin + 4 * slotH + 3 * gap);
       } else if (AppState.layout === 'polaroid') {
-        canvasWidth = 900;
-        canvasHeight = 1100; // Classic square photo with large polaroid bottom space
+        const sideMargin = 70 * padMult;
+        const topMargin = 70 * padMult;
+        const bottomMargin = 240 * padMult;
+
+        const slotW = 760;
+        const slotH = Math.round(slotW / slotRatio);
+
+        canvasWidth = Math.round(slotW + sideMargin * 2);
+        canvasHeight = Math.round(topMargin + bottomMargin + slotH);
       } else if (AppState.layout === 'duo') {
-        canvasWidth = 750;
-        canvasHeight = 1350; // Duo vertical strip ratio
+        const sideMargin = 55 * padMult;
+        const topMargin = 55 * padMult;
+        const bottomMargin = 230 * padMult;
+        const gap = 30 * padMult;
+
+        const slotW = 640;
+        const slotH = Math.round(slotW / slotRatio);
+
+        canvasWidth = Math.round(slotW + sideMargin * 2);
+        canvasHeight = Math.round(topMargin + bottomMargin + 2 * slotH + gap);
       } else if (AppState.layout === 'grid') {
-        canvasWidth = 1000;
-        canvasHeight = 1250; // 2x2 grid ratio
+        const sideMargin = 60 * padMult;
+        const topMargin = 60 * padMult;
+        const bottomMargin = 230 * padMult;
+        const gap = 30 * padMult;
+
+        const slotW = 420;
+        const slotH = Math.round(slotW / slotRatio);
+
+        canvasWidth = Math.round(sideMargin * 2 + 2 * slotW + gap);
+        canvasHeight = Math.round(topMargin + bottomMargin + 2 * slotH + gap);
       }
 
       // Set hardware canvas size
@@ -882,13 +952,8 @@
       ctx.fillStyle = AppState.frameColor;
       ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
-      // Determine Padding Multiplier
-      let padMult = 1.0;
-      if (AppState.framePadding === 'compact') padMult = 0.6;
-      if (AppState.framePadding === 'spacious') padMult = 1.4;
-
-      // 2. Compute Photo Slot Rectangles based on layout
-      const slots = calculateLayoutSlots(canvasWidth, canvasHeight, AppState.layout, padMult);
+      // 2. Compute Photo Slot Rectangles dynamically
+      const slots = calculateLayoutSlots(canvasWidth, canvasHeight, AppState.layout, padMult, slotRatio);
 
       // Corner radius value in pixels
       let cornerRad = 0;
@@ -928,7 +993,6 @@
       }
 
       // 4. FIX Z-INDEX RENDERING ORDER: Render Procedural Canvas 2D Vector Theme Patterns AFTER photo slots!
-      // This allows decorations (washi tape, balloons, confetti, stars, vines) to intentionally overlap photo corners & borders like a real physical collage/scrapbook.
       if (AppState.frameTheme && AppState.frameTheme !== 'solid') {
         renderProceduralTheme(ctx, canvasWidth, canvasHeight, AppState.frameTheme, slots, padMult);
       }
@@ -938,19 +1002,17 @@
     }
 
     /**
-     * Calculates the exact bounding boxes (x, y, width, height) for each photo slot
+     * Calculates exact bounding boxes (x, y, width, height) adapting dynamically to slot aspect ratio
      */
-    function calculateLayoutSlots(w, h, layout, padMult) {
+    function calculateLayoutSlots(w, h, layout, padMult, slotRatio) {
       const slots = [];
 
       if (layout === '4cut') {
         const sideMargin = 50 * padMult;
         const topMargin = 50 * padMult;
-        const bottomMargin = 260 * padMult;
         const gap = 30 * padMult;
         const slotW = w - sideMargin * 2;
-        const totalAvailH = h - topMargin - bottomMargin - gap * 3;
-        const slotH = totalAvailH / 4;
+        const slotH = Math.round(slotW / slotRatio);
 
         for (let i = 0; i < 4; i++) {
           slots.push({
@@ -963,19 +1025,16 @@
       } else if (layout === 'polaroid') {
         const sideMargin = 70 * padMult;
         const topMargin = 70 * padMult;
-        const bottomMargin = 240 * padMult;
         const slotW = w - sideMargin * 2;
-        const slotH = h - topMargin - bottomMargin;
+        const slotH = Math.round(slotW / slotRatio);
 
         slots.push({ x: sideMargin, y: topMargin, w: slotW, h: slotH });
       } else if (layout === 'duo') {
         const sideMargin = 55 * padMult;
         const topMargin = 55 * padMult;
-        const bottomMargin = 230 * padMult;
         const gap = 30 * padMult;
         const slotW = w - sideMargin * 2;
-        const totalAvailH = h - topMargin - bottomMargin - gap;
-        const slotH = totalAvailH / 2;
+        const slotH = Math.round(slotW / slotRatio);
 
         for (let i = 0; i < 2; i++) {
           slots.push({
@@ -988,10 +1047,9 @@
       } else if (layout === 'grid') {
         const sideMargin = 60 * padMult;
         const topMargin = 60 * padMult;
-        const bottomMargin = 230 * padMult;
         const gap = 30 * padMult;
         const slotW = (w - sideMargin * 2 - gap) / 2;
-        const slotH = (h - topMargin - bottomMargin - gap) / 2;
+        const slotH = Math.round(slotW / slotRatio);
 
         slots.push({ x: sideMargin, y: topMargin, w: slotW, h: slotH });
         slots.push({ x: sideMargin + slotW + gap, y: topMargin, w: slotW, h: slotH });
@@ -1073,14 +1131,12 @@
      * ============================================================================
      * MODULE 3: PROCEDURAL CANVAS 2D SCRAPBOOK OVERLAY THEME ENGINE
      * ============================================================================
-     * Pure procedural algorithms drawing physical-feel overlays OVER photo slots
      */
     function renderProceduralTheme(c, w, h, theme, slots, padMult) {
       c.save();
 
       if (theme === 'birthday') {
         // --- 1. HAPPY BIRTHDAY SCRAPBOOK THEME ---
-        // A. Bunting Banner across top edge
         const stringY = 32 * padMult;
         c.beginPath();
         c.moveTo(15 * padMult, stringY);
@@ -1089,7 +1145,6 @@
         c.lineWidth = 2 * padMult;
         c.stroke();
 
-        // Hanging Pennant Triangles overlapping top photo slot
         const bannerColors = ['#F87171', '#FBBF24', '#34D399', '#60A5FA', '#F472B6', '#A78BFA', '#F59E0B'];
         const flagCount = 11;
         const flagWidth = (w - 30 * padMult) / flagCount;
@@ -1107,17 +1162,14 @@
           c.fill();
         }
 
-        // B. Glossy Balloon at bottom corners overlapping photo edge!
         if (slots.length > 0) {
           const lastSlot = slots[slots.length - 1];
 
-          // Bottom Left Glossy Balloon
+          // Glossy Balloons at bottom corners overlapping photo
           drawGlossyBalloon(c, lastSlot.x - 10 * padMult, lastSlot.y + lastSlot.h - 10 * padMult, 44 * padMult, '#F87171');
-          // Bottom Right Glossy Balloon
           drawGlossyBalloon(c, lastSlot.x + lastSlot.w + 10 * padMult, lastSlot.y + lastSlot.h - 15 * padMult, 48 * padMult, '#FBBF24');
         }
 
-        // C. Scattered Confetti spilling over photo edges
         const confettiColors = ['#F87171', '#FBBF24', '#34D399', '#60A5FA', '#EC4899', '#8B5CF6'];
         const confettiSeeds = [
           { x: 0.12, y: 0.14, r: 15, s: 16, c: 0 }, { x: 0.88, y: 0.18, r: -25, s: 18, c: 1 },
@@ -1145,17 +1197,13 @@
 
       } else if (theme === 'love') {
         // --- 2. ROMANTIC LOVE SCRAPBOOK THEME ---
-        // A. Semi-transparent Washi Tape pinned over photo corners!
         const tapeColors = ['rgba(244, 114, 182, 0.55)', 'rgba(251, 113, 133, 0.50)', 'rgba(252, 165, 165, 0.55)'];
 
         slots.forEach((slot, idx) => {
-          // Top Left Washi Tape
           drawWashiTape(c, slot.x + 12 * padMult, slot.y + 10 * padMult, -0.22, 55 * padMult, 22 * padMult, tapeColors[idx % tapeColors.length]);
-          // Bottom Right Washi Tape
           drawWashiTape(c, slot.x + slot.w - 12 * padMult, slot.y + slot.h - 10 * padMult, -0.28, 55 * padMult, 22 * padMult, tapeColors[(idx + 1) % tapeColors.length]);
         });
 
-        // B. Floating Hearts overlapping photo edges
         const heartColors = ['rgba(244, 63, 94, 0.75)', 'rgba(251, 113, 133, 0.8)', 'rgba(253, 164, 175, 0.85)'];
         const heartPositions = [
           { x: 0.12, y: 0.10, sz: 32 }, { x: 0.88, y: 0.12, sz: 38 },
@@ -1170,7 +1218,6 @@
 
       } else if (theme === 'summer') {
         // --- 3. SUMMER BEACH SCRAPBOOK THEME ---
-        // Abstract wave overlays spilling over photo edges
         c.fillStyle = 'rgba(45, 212, 191, 0.35)';
         c.beginPath();
         c.moveTo(0, 0);
@@ -1179,7 +1226,6 @@
         c.closePath();
         c.fill();
 
-        // Bottom Sand wave spilling over bottom photo
         const bY = h - 210 * padMult;
         c.fillStyle = 'rgba(253, 230, 138, 0.45)';
         c.beginPath();
@@ -1189,17 +1235,14 @@
         c.closePath();
         c.fill();
 
-        // Sun Sparkle Overlay Badge on Top Right
         drawSunSparkleBadge(c, w - 60 * padMult, 60 * padMult, 38 * padMult);
 
       } else if (theme === 'botanical') {
         // --- 4. MINIMALIST BOTANICAL SCRAPBOOK THEME ---
-        // Leafy Vines draping directly OVER top photo edges!
         c.strokeStyle = 'rgba(84, 99, 84, 0.8)';
         c.fillStyle = 'rgba(110, 127, 110, 0.75)';
         c.lineWidth = 2.5 * padMult;
 
-        // Top-Left Draping Vine Stem
         c.beginPath();
         c.moveTo(0, 10 * padMult);
         c.bezierCurveTo(w * 0.22, 20 * padMult, w * 0.10, 220 * padMult, 0, 290 * padMult);
@@ -1214,7 +1257,6 @@
         ];
         leavesTL.forEach(lf => drawBotanicalLeaf(c, lf.x, lf.y, lf.a, lf.s * padMult));
 
-        // Top-Right Draping Vine Stem
         c.beginPath();
         c.moveTo(w, 10 * padMult);
         c.bezierCurveTo(w * 0.78, 20 * padMult, w * 0.90, 220 * padMult, w, 290 * padMult);
@@ -1231,7 +1273,6 @@
 
       } else if (theme === 'y2k') {
         // --- 5. Y2K RETRO POP SCRAPBOOK THEME ---
-        // A. Subtle Border Checker Accent
         c.fillStyle = 'rgba(244, 114, 182, 0.25)';
         const checkSize = 24 * padMult;
 
@@ -1240,7 +1281,6 @@
           c.fillRect(x + checkSize, checkSize, checkSize, checkSize);
         }
 
-        // B. Thick, bold 4-point retro starbursts sitting directly on photo slot intersection borders!
         if (slots.length > 1) {
           for (let i = 0; i < slots.length - 1; i++) {
             const gapY = slots[i].y + slots[i].h + (slots[i + 1].y - (slots[i].y + slots[i].h)) / 2;
@@ -1250,13 +1290,11 @@
           }
         }
 
-        // Additional corner stars overlapping photo edges
         drawY2KStarBold(c, 40 * padMult, 50 * padMult, 28 * padMult, '#EC4899');
         drawY2KStarBold(c, w - 40 * padMult, 50 * padMult, 32 * padMult, '#06B6D4');
 
       } else if (theme === 'starlight') {
         // --- 6. MIDNIGHT STARLIGHT SCRAPBOOK THEME ---
-        // Glow dust and 4-point stars spilling over photo edges
         const starDots = [
           { x: 0.10, y: 0.12, r: 3.5, a: 0.9 }, { x: 0.90, y: 0.10, r: 4.0, a: 0.9 },
           { x: 0.08, y: 0.35, r: 3.0, a: 0.7 }, { x: 0.92, y: 0.38, r: 3.5, a: 0.8 },
@@ -1274,7 +1312,6 @@
           c.restore();
         });
 
-        // Glowing 4-Point Starlight Stars overlapping photo corners
         slots.forEach((slot) => {
           drawGlowingStarlight(c, slot.x - 5 * padMult, slot.y + 15 * padMult, 24 * padMult);
           drawGlowingStarlight(c, slot.x + slot.w + 5 * padMult, slot.y + slot.h - 15 * padMult, 28 * padMult);
@@ -1292,7 +1329,6 @@
       c.fillStyle = color;
       c.fillRect(-width / 2, -height / 2, width, height);
 
-      // Subtle Washi Tape stripe pattern overlay
       c.fillStyle = 'rgba(255, 255, 255, 0.25)';
       for (let x = -width / 2; x < width / 2; x += 10) {
         c.fillRect(x, -height / 2, 4, height);
@@ -1303,19 +1339,16 @@
     // Helper: Glossy Balloon shape with shine highlight
     function drawGlossyBalloon(c, bx, by, radius, color) {
       c.save();
-      // Balloon body
       c.fillStyle = color;
       c.beginPath();
       c.ellipse(bx, by, radius * 0.75, radius, 0, 0, Math.PI * 2);
       c.fill();
 
-      // Glossy White Shine Highlight
       c.fillStyle = 'rgba(255, 255, 255, 0.45)';
       c.beginPath();
       c.ellipse(bx - radius * 0.25, by - radius * 0.35, radius * 0.2, radius * 0.35, -0.3, 0, Math.PI * 2);
       c.fill();
 
-      // Ribbon string
       c.strokeStyle = '#64748B';
       c.lineWidth = 1.8;
       c.beginPath();
@@ -1368,7 +1401,6 @@
     // Helper: Bold 4-Point Retro Star with White Border
     function drawY2KStarBold(c, cx, cy, size, color) {
       c.save();
-      // White Outer Outline
       c.fillStyle = '#FFFFFF';
       c.beginPath();
       const sOut = size + 4;
@@ -1379,7 +1411,6 @@
       c.quadraticCurveTo(cx, cy, cx, cy - sOut);
       c.fill();
 
-      // Colored Star Fill
       c.fillStyle = color;
       c.beginPath();
       c.moveTo(cx, cy - size);
@@ -1552,8 +1583,24 @@
     const webcamPlaceholder = document.getElementById('webcamPlaceholder');
     const countdownOverlay = document.getElementById('countdownOverlay');
 
+    /**
+     * Updates mobile camera container aspect ratio to match selected Photo Ratio
+     */
+    function updateWebcamAspectRatio() {
+      const container = document.getElementById('webcamContainer');
+      if (!container) return;
+      if (AppState.aspectRatio === 'portrait') {
+        container.style.aspectRatio = '3/4';
+      } else if (AppState.aspectRatio === 'square') {
+        container.style.aspectRatio = '1/1';
+      } else {
+        container.style.aspectRatio = '4/3';
+      }
+    }
+
     async function initWebcam() {
       try {
+        updateWebcamAspectRatio();
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
           audio: false
@@ -1776,7 +1823,19 @@
       document.getElementById('btnStartCamera').addEventListener('click', initWebcam);
 
 
-      // --- 2. File Upload & Drag & Drop ---
+      // --- 2. Aspect Ratio Selector Buttons ---
+      document.querySelectorAll('.ratio-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.ratio-btn').forEach(b => b.classList.remove('active-ratio', 'border-studio-dark', 'bg-stone-100'));
+          btn.classList.add('active-ratio', 'border-studio-dark', 'bg-stone-100');
+          AppState.aspectRatio = btn.dataset.ratio;
+          updateWebcamAspectRatio();
+          renderCanvas();
+        });
+      });
+
+
+      // --- 3. File Upload & Drag & Drop ---
       const dropArea = document.getElementById('dropArea');
       const fileInput = document.getElementById('fileInput');
 
@@ -1832,7 +1891,7 @@
       document.getElementById('btnLoadDemo').addEventListener('click', loadDemoPhotos);
 
 
-      // --- 3. Webcam Snapshot Triggers ---
+      // --- 4. Webcam Snapshot Triggers ---
       document.getElementById('btnSnapSingle').addEventListener('click', () => {
         if (!AppState.webcamStream) {
           alert('Please enable camera first.');
@@ -1859,7 +1918,7 @@
       });
 
 
-      // --- 4. Layout Selection Buttons ---
+      // --- 5. Layout Selection Buttons ---
       document.querySelectorAll('.layout-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           document.querySelectorAll('.layout-btn').forEach(b => {
@@ -1873,7 +1932,7 @@
       });
 
 
-      // --- 5. Frame Theme Selectors ---
+      // --- 6. Frame Theme Selectors ---
       document.querySelectorAll('.theme-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           document.querySelectorAll('.theme-btn').forEach(b => {
@@ -1886,7 +1945,7 @@
       });
 
 
-      // --- 6. Frame Color Swatches & Custom Picker ---
+      // --- 7. Frame Color Swatches & Custom Picker ---
       document.querySelectorAll('.color-swatch').forEach(btn => {
         btn.addEventListener('click', () => {
           document.querySelectorAll('.color-swatch').forEach(b => b.classList.remove('ring-2', 'ring-studio-dark'));
@@ -1902,7 +1961,7 @@
       });
 
 
-      // --- 7. Frame Corner & Margin Selectors ---
+      // --- 8. Frame Corner & Margin Selectors ---
       document.getElementById('optCornerRadius').addEventListener('change', (e) => {
         AppState.cornerRadius = e.target.value;
         renderCanvas();
@@ -1914,7 +1973,7 @@
       });
 
 
-      // --- 8. Preset Filter Buttons ---
+      // --- 9. Preset Filter Buttons ---
       document.querySelectorAll('.filter-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active-filter', 'border-studio-dark', 'bg-stone-200/80'));
@@ -1925,7 +1984,7 @@
       });
 
 
-      // --- 9. Fine-Tune Sliders ---
+      // --- 10. Fine-Tune Sliders ---
       const sliderB = document.getElementById('sliderBrightness');
       const sliderC = document.getElementById('sliderContrast');
       const sliderS = document.getElementById('sliderSaturation');
@@ -1966,7 +2025,7 @@
       });
 
 
-      // --- 10. Text Inputs & Reset All ---
+      // --- 11. Text Inputs & Reset All ---
       document.getElementById('inputStudioTitle').addEventListener('input', (e) => {
         AppState.titleText = e.target.value;
         renderCanvas();
@@ -1992,20 +2051,27 @@
         AppState.adjustments = { brightness: 0, contrast: 0, saturation: 0, grain: 0 };
         AppState.frameColor = '#FAF9F6';
         AppState.frameTheme = 'solid';
+        AppState.aspectRatio = 'landscape';
         AppState.cornerRadius = 'soft';
         AppState.framePadding = 'normal';
         AppState.flipHorizontal = false;
+
+        document.querySelectorAll('.ratio-btn').forEach(b => {
+          b.classList.remove('active-ratio', 'border-studio-dark', 'bg-stone-100');
+          if (b.dataset.ratio === 'landscape') b.classList.add('active-ratio', 'border-studio-dark', 'bg-stone-100');
+        });
 
         document.querySelectorAll('.theme-btn').forEach(b => {
           b.classList.remove('active-theme', 'border-studio-dark', 'bg-stone-200/80');
           if (b.dataset.theme === 'solid') b.classList.add('active-theme', 'border-studio-dark', 'bg-stone-200/80');
         });
 
+        updateWebcamAspectRatio();
         loadDemoPhotos();
       });
 
 
-      // --- 11. Export & Download Functions ---
+      // --- 12. Export & Download Functions ---
       const triggerDownloadPNG = () => {
         const link = document.createElement('a');
         link.download = `photobox-strip-${Date.now()}.png`;
@@ -2036,7 +2102,7 @@
       });
 
 
-      // --- 12. Mobile Smooth Scroll Navigation Toggle ---
+      // --- 13. Mobile Smooth Scroll Navigation Toggle ---
       const mobileBtnNavToggle = document.getElementById('mobileBtnNavToggle');
       const mobileNavText = document.getElementById('mobileNavText');
       const mobileNavIcon = document.getElementById('mobileNavIcon');
